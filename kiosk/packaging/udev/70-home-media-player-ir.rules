@@ -1,0 +1,7 @@
+# The IR receiver (rc-core, meson-ir on the HC4) reports mouse axes and
+# buttons for IR mice, so udev labels it a pointing stick and libinput a
+# pointer. cage then shows a mouse pointer that no mouse ever moves, and
+# Chromium leaves its arrow in the middle of YouTube. Keep its remote keys,
+# drop the pointer labels (on the event device and its parent; libinput only
+# checks that they exist). A real mouse still brings the pointer back.
+SUBSYSTEM=="input", SUBSYSTEMS=="rc", ENV{ID_INPUT_POINTINGSTICK}="", ENV{ID_INPUT_MOUSE}=""

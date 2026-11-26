@@ -81,6 +81,7 @@ install -Dm644 "$P/home-media-player.service" "$PKG/lib/systemd/system/home-medi
 install -Dm644 "$P/home-media-player.default" "$PKG/etc/default/home-media-player"
 install -Dm644 "$P/pam" "$PKG/etc/pam.d/home-media-player"
 install -Dm644 "$P/polkit.rules" "$PKG/etc/polkit-1/rules.d/50-home-media-player.rules"
+install -Dm644 "$P/udev/70-home-media-player-ir.rules" "$PKG/usr/lib/udev/rules.d/70-home-media-player-ir.rules"
 # Transparent cursor theme for cage, see home-media-player.service
 CURSORS="$PKG/usr/share/home-media-player/icons/default/cursors"
 install -Dm644 "$P/cursor/empty" "$CURSORS/default"
@@ -128,6 +129,9 @@ if [ "$1" = configure ]; then
     # Keep the kiosk's user manager running, so a restarted kiosk doesn't
     # wait for the previous session to wind down
     loginctl enable-linger kiosk 2>/dev/null || true
+    # 70-home-media-player-ir.rules: the IR receiver is no mouse
+    udevadm control --reload-rules 2>/dev/null || true
+    udevadm trigger --subsystem-match=input --action=change 2>/dev/null || true
     systemctl daemon-reload
     systemctl set-default graphical.target
     systemctl enable home-media-player.service
