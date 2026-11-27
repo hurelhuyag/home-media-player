@@ -1,5 +1,7 @@
 # home-media-player
 
+![The launcher](docs/launcher.png)
+
 Turns an **ODROID-HC4** into a TV box that boots straight into a launcher on
 HDMI and is driven with the **TV's own remote** over HDMI-CEC:
 
