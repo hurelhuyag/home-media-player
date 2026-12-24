@@ -21,19 +21,35 @@ class YouTube extends ChangeNotifier {
   Process? _process;
   Timer? _startup;
 
+  /// A launch from a phone (DIAL) and when it was: Chromium can crash while
+  /// the TV it just woke restarts the HDMI link, and is then started again
+  String? _castQuery;
+  DateTime? _castLaunched;
+  bool _closing = false;
+
   bool get isRunning => _process != null;
 
   /// True while Chromium is launched but probably not on screen yet.
   bool get isStarting => _startup?.isActive ?? false;
 
-  Future<void> launch() async {
+  /// Starts YouTube TV; [query] adds launch parameters to its URL (DIAL:
+  /// the phone's pairing code)
+  Future<void> launch({String? query, bool fromCast = false}) async {
     if (_process != null) return;
+    if (fromCast) {
+      _castQuery = query;
+      _castLaunched = DateTime.now();
+    }
+    _closing = false;
     final config = Config.instance;
+    final url = query == null || query.isEmpty
+        ? config.youtubeUrl
+        : '${config.youtubeUrl}${config.youtubeUrl.contains('?') ? '&' : '?'}$query';
     final extensionDir = await _prepareExtension(config);
     final args = [
       '--ozone-platform=wayland',
       '--kiosk',
-      '--app=${config.youtubeUrl}',
+      '--app=$url',
       '--user-agent=${config.youtubeUserAgent}',
       '--user-data-dir=${config.dataDir}/youtube-profile',
       // The HTTP and code caches are rewritten all the time while watching:
@@ -72,17 +88,28 @@ class YouTube extends ChangeNotifier {
       _process = null;
       _startup?.cancel();
       notifyListeners();
+      final launched = _castLaunched;
+      if (!_closing && code != 0 && launched != null && DateTime.now().difference(launched) < const Duration(minutes: 1)) {
+        // Crashed during a cast's TV wake-up: once more, once HDMI is back
+        debugPrint('youtube: restarting after a crash during the cast');
+        _castLaunched = null;
+        Timer(const Duration(seconds: 3), () => launch(query: _castQuery));
+      }
     }));
   }
 
-  void close() {
+  /// Closes Chromium; the future completes once it has exited
+  Future<void> close() async {
     final process = _process;
     if (process == null) return;
+    _closing = true;
+    _castLaunched = null;
     process.kill(ProcessSignal.sigterm);
     // Chromium sometimes hangs on shutdown while a video plays
     Timer(const Duration(seconds: 3), () {
       if (_process == process) process.kill(ProcessSignal.sigkill);
     });
+    await process.exitCode;
   }
 
   /// Copies the bundled extension next to the profile and writes its config,

@@ -12,6 +12,11 @@ HDMI and is driven with the **TV's own remote** over HDMI-CEC:
   by default 37 Mongolian and 942 English-language channels from
   [iptv/](iptv/README.md), downloaded
   from this repository so dead channels can be fixed without updating the box.
+- **Network** – play what other devices share over DLNA (Ubuntu's Media
+  Sharing, a NAS, Jellyfin/Plex), including their subtitles.
+- **Cast from your phone** – the box is a DLNA "Play to" target, and the
+  YouTube app's cast button finds it and starts YouTube on it; either one
+  turns the TV on and switches it to the box.
 - **Power** – standby (the TV remote wakes it), restart or shut down.
 - **Follows the TV** – pauses when the TV switches to a channel or another
   input and continues when it switches back; goes to standby when the TV
@@ -145,6 +150,27 @@ playing. `HMP_DIRECT_PLAYER=no` in `/etc/default/home-media-player` plays
 videos inside the app again; the app also falls back to that when the direct
 player can't start.
 
+**Network media**: Media → Network lists the DLNA media servers on the
+network (on Ubuntu: Settings → Sharing → Media Sharing). Videos, music and
+photos open like local files; subtitles the server offers (an `.srt` next to
+the video) load with the video.
+
+**Casting from a phone**: the box shows up as *YoutubeTV* (`HMP_CAST_NAME`)
+in two ways:
+
+- *Play to* (DLNA renderer): in a DLNA app on the phone (on Android e.g.
+  BubbleUPnP, Web Video Caster; some galleries) pick YoutubeTV. The video
+  plays in the box's player; the phone can pause, seek and stop it and shows
+  the position, and the remote keeps working.
+- *YouTube*: the YouTube app's cast button lists YoutubeTV like a smart TV
+  (DIAL) even when YouTube isn't open on the box; tapping it starts YouTube
+  TV on the box, already linked to the phone.
+
+Either one turns the TV on and switches it to the box first (CEC one touch
+play, through cec2uinput's control socket). `HMP_CAST=no` turns both off.
+Chromecast (the Cast button of other apps) needs Google's certification and
+can't be offered.
+
 Disks: internal SATA disks and USB drives are listed under Media and mounted
 when opened. To mount a disk at boot instead, add it to `/etc/fstab` (use
 `nofail`) and it shows up there as well.
@@ -231,7 +257,7 @@ sudo systemctl set-default multi-user.target
 | Directory | What |
 |-----------|------|
 | `kiosk/` | Flutter app, run full screen by [cage](https://github.com/cage-kiosk/cage) on tty1 |
-| `cec2uinput/` | C daemon: registers on the CEC bus and turns remote presses into keys of a virtual keyboard (uinput); uses `/dev/cec0` directly, no libcec. TV events become keys too: switched away `KEY_PAUSECD`, switched back `KEY_PLAYCD`, TV off `KEY_SCREENSAVER` (not `KEY_SLEEP`/`KEY_POWER`, which logind would act on) |
+| `cec2uinput/` | C daemon: registers on the CEC bus and turns remote presses into keys of a virtual keyboard (uinput); uses `/dev/cec0` directly, no libcec. TV events become keys too: switched away `KEY_PAUSECD`, switched back `KEY_PLAYCD`, TV off `KEY_SCREENSAVER` (not `KEY_SLEEP`/`KEY_POWER`, which logind would act on). A `wake` line on `/run/cec2uinput/control` does one touch play |
 | `kernel/hdmi-multichannel/` | DKMS package with the patched sound modules for 5.1 over HDMI |
 | `kernel/passthrough-research/` | notes and code from the passthrough attempt |
 | `kernel/hwdec-kernel/` | Armbian edge kernel with LibreELEC's decoder and HDMI audio patches |

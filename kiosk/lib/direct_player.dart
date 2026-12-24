@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'config.dart';
+import 'display.dart';
 import 'remote.dart';
 import 'screens/player_screen.dart';
 
@@ -51,6 +52,7 @@ class DirectPlayer {
   int _requestId = 0;
   final _pending = <int, Completer<Object?>>{};
   Timer? _saveTimer;
+  Timer? _displayWatch;
 
   List<PlayItem> _items = const [];
   bool _live = false;
@@ -59,15 +61,32 @@ class DirectPlayer {
   bool _pausedForTv = false;
   bool _started = false;
 
+  /// Changes (playing, paused, another file, stopped) for whoever reports the
+  /// state elsewhere: the DLNA renderer tells the phone
+  final changes = ValueNotifier<int>(0);
+
+  void _changed() => changes.value++;
+
   /// While a video plays: remote keys go to [handleKey]
   bool get isActive => _done != null;
+
+  bool get isPaused => _paused;
+
+  /// The file or stream playing now
+  String? get currentUri => isActive && _started && _channel < _items.length ? _items[_channel].uri : null;
 
   /// Plays [items] from [index] and returns when mpv has exited. Throws when
   /// the player can't be started, so the caller can fall back to the in-app
   /// player.
   Future<void> play(List<PlayItem> items, int index, {bool live = false}) async {
+    await start(items, index, live: live);
+    await _done?.future;
+  }
+
+  /// Like [play], but returns once playback has started
+  Future<void> start(List<PlayItem> items, int index, {bool live = false}) async {
     if (isActive) return;
-    final done = _done = Completer<void>();
+    _done = Completer<void>();
     _items = items;
     _live = live;
     _channel = index;
@@ -83,7 +102,78 @@ class DirectPlayer {
       _finish();
       rethrow;
     }
-    return done.future;
+    _watchDisplay();
+    _changed();
+  }
+
+  /// mpv sets the HDMI mode when it starts and never again. When the TV and
+  /// receiver restart the link (waking up for a cast) the EDID can be missing
+  /// at that moment: mpv then runs a fallback mode ("unsupported signal").
+  /// When the EDID comes back after it was gone, mpv starts again where it
+  /// was, and picks the right mode.
+  void _watchDisplay() {
+    var lost = !hdmiEdidPresent();
+    _displayWatch?.cancel();
+    _displayWatch = Timer.periodic(const Duration(seconds: 2), (_) async {
+      final present = hdmiEdidPresent();
+      if (!present) {
+        lost = true;
+        return;
+      }
+      if (!lost || !isActive) return;
+      lost = false;
+      debugPrint('direct player: HDMI link restarted, starting mpv again');
+      final (items, index, live) = (_items, _channel, _live);
+      await quit();
+      try {
+        await start(items, index, live: live);
+      } catch (e) {
+        debugPrint('direct player: restart: $e');
+      }
+    });
+  }
+
+  /// Plays [item] instead of what plays now (a phone sending another video)
+  Future<void> replace(PlayItem item) async {
+    if (!isActive) return start([item], 0);
+    _items = [item];
+    _live = false;
+    _channel = 0;
+    _started = false;
+    await _command(['loadfile', item.uri, 'replace', -1, _fileOptions(item)]);
+    await _command(['set_property', 'pause', false]);
+    _changed();
+  }
+
+  Future<void> setPaused(bool paused) async {
+    if (isActive) await _command(['set_property', 'pause', paused]);
+  }
+
+  /// To [seconds] from the start
+  Future<void> seek(double seconds) async {
+    if (isActive) await _command(['seek', seconds, 'absolute']);
+  }
+
+  Future<void> setVolume(int percent) async {
+    if (isActive) await _command(['set_property', 'volume', percent]);
+  }
+
+  Future<void> setMute(bool mute) async {
+    if (isActive) await _command(['set_property', 'mute', mute]);
+  }
+
+  /// Position and length in seconds, null when unknown
+  Future<(double?, double?)> position() async {
+    if (!isActive || !_started) return (null, null);
+    Future<double?> number(String name) async {
+      try {
+        return (await _command(['get_property', name]) as num?)?.toDouble();
+      } catch (_) {
+        return null;
+      }
+    }
+
+    return (await number('time-pos'), await number('duration'));
   }
 
   /// Ends playback; mpv writes the resume position (save-position-on-quit)
@@ -148,6 +238,7 @@ class DirectPlayer {
     final config = Config.instance;
     await _command(['observe_property', 1, 'idle-active']);
     await _command(['observe_property', 2, 'pause']);
+    await _command(['observe_property', 3, 'playlist-pos']);
     await _command(['set_property', 'hwdec', config.hwdec]);
     for (final o in config.mpvOptions.entries) {
       await _command(['set_property', o.key, o.value]);
@@ -162,7 +253,7 @@ class DirectPlayer {
     await _command(['set_property', 'watch-later-dir', '${config.dataDir}/watch_later']);
     await _command(['set_property', 'resume-playback', true]);
     for (final item in _items) {
-      await _command(['loadfile', item.uri, 'append']);
+      await _command(['loadfile', item.uri, 'append', -1, _fileOptions(item)]);
     }
     await _command(['playlist-play-index', index]);
     // Also after a crash or power cut, not only on quit
@@ -176,16 +267,31 @@ class DirectPlayer {
   Future<void> _tune(int index) async {
     _channel = index % _items.length;
     final item = _items[_channel];
-    final options = {
-      'force-media-title': item.title,
-      'user-agent': ?item.httpHeaders?['User-Agent'],
-      'referrer': ?item.httpHeaders?['Referer'],
-    };
-    // %length% quotes values with commas (User-Agents have them)
-    final opts = options.entries.map((e) => '${e.key}=%${utf8.encode(e.value).length}%${e.value}').join(',');
-    await _command(['loadfile', item.uri, 'replace', -1, opts]);
+    final options = _options({
+      'force-media-title': [item.title],
+      'user-agent': [?item.httpHeaders?['User-Agent']],
+      'referrer': [?item.httpHeaders?['Referer']],
+    });
+    await _command(['loadfile', item.uri, 'replace', -1, options]);
     _send(['show-text', item.title, 3000]);
   }
+
+  /// A file's own options: external subtitles load with it (so the usual
+  /// track selection covers them), and casts neither resume nor save a
+  /// position (a per-file resume-playback=no doesn't stop resuming, an
+  /// explicit start does)
+  static String _fileOptions(PlayItem item) => _options({
+        'sub-files-append': item.subtitles,
+        if (!item.resume) 'start': ['0'],
+        if (!item.resume) 'save-position-on-quit': ['no'],
+      });
+
+  /// loadfile's per-file options; a key repeats for each of its values.
+  /// %length% quotes values with commas (User-Agents) or colons (URLs).
+  static String _options(Map<String, List<String>> options) => [
+        for (final MapEntry(:key, :value) in options.entries)
+          for (final v in value) '$key=%${utf8.encode(v).length}%$v',
+      ].join(',');
 
   void _onMessage(String line) {
     final Map<String, dynamic> msg;
@@ -207,15 +313,22 @@ class DirectPlayer {
     switch (msg['event']) {
       case 'property-change' when msg['name'] == 'pause':
         _paused = msg['data'] == true;
+        _changed();
+      case 'property-change' when msg['name'] == 'playlist-pos' && !_live:
+        final pos = msg['data'];
+        if (pos is int && pos >= 0) _channel = pos;
       case 'property-change' when msg['name'] == 'idle-active':
         if (msg['data'] == true && _started && !_live) {
           // The last file has ended: back to the list
+          debugPrint('direct player: playlist ended, quitting');
           _send(['quit']);
         }
       case 'file-loaded':
         _started = true;
-      case 'end-file' when _live && msg['reason'] == 'error':
-        _send(['show-text', "Can't play ${_items[_channel].title}", 5000]);
+        _changed();
+      case 'end-file':
+        debugPrint('direct player: end of file: ${msg['reason']}${msg['file_error'] != null ? ' (${msg['file_error']})' : ''}');
+        if (_live && msg['reason'] == 'error') _send(['show-text', "Can't play ${_items[_channel].title}", 5000]);
     }
   }
 
@@ -246,6 +359,8 @@ class DirectPlayer {
   void _finish() {
     _saveTimer?.cancel();
     _saveTimer = null;
+    _displayWatch?.cancel();
+    _displayWatch = null;
     _socket?.destroy();
     _socket = null;
     for (final p in _pending.values) {
@@ -254,7 +369,11 @@ class DirectPlayer {
     _pending.clear();
     final done = _done;
     _done = null;
+    _started = false;
     if (done != null && !done.isCompleted) done.complete();
+    _changed();
+    // The kiosk is on screen again (after the service has switched back)
+    Timer(const Duration(seconds: 3), DisplayGuard.check);
   }
 
   // Linux key codes (input-event-codes.h) of what cec2uinput sends

@@ -9,6 +9,7 @@
  * GET_CEC_VERSION and GIVE_DEVICE_VENDOR_ID from the logical address
  * configuration we set, so we only handle what the core passes on to us.
  */
+#define _GNU_SOURCE /* accept4 */
 #include <errno.h>
 #include <fcntl.h>
 #include <getopt.h>
@@ -21,6 +22,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -39,6 +43,15 @@
  * so we try again ourselves. */
 #define CLAIM_RETRY_MS 10000
 
+/* After a wake request: waking the TV and receiver restarts the HDMI link,
+ * which drops our address, and a receiver that comes up after our Active
+ * Source shows its own menu. So for this long we claim faster, and say
+ * Active Source again once we have an address and a few times after. */
+#define WAKE_WINDOW_MS 60000
+#define WAKE_CLAIM_RETRY_MS 3000
+#define WAKE_RESEND_MS 5000
+#define WAKE_RESENDS 3
+
 /*
  * Keys for what the TV does, so the kiosk can react without a CEC library:
  * pause when the TV switches to another source, resume when it switches back
@@ -56,11 +69,13 @@ static int opt_type = CEC_LOG_ADDR_TYPE_RECORD;
 static bool opt_one_touch_play;
 static int opt_release_timeout_ms = DEFAULT_RELEASE_TIMEOUT_MS;
 static bool opt_verbose;
+static const char *opt_control;
 
 static volatile sig_atomic_t quit;
 
 static int cec_fd = -1;
 static int uinput_fd = -1;
+static int control_fd = -1;
 
 static uint8_t our_la = CEC_LOG_ADDR_INVALID;
 static uint16_t our_pa = CEC_PHYS_ADDR_INVALID;
@@ -70,6 +85,12 @@ static int held_key = -1;
 static int64_t held_since_ms;
 
 static int64_t next_claim_ms;
+
+static int64_t wake_until_ms;
+static int64_t next_wake_resend_ms;
+static int wake_resends;
+/* One touch play is still due once we (re)gain an address */
+static bool wake_on_address;
 
 /*
  * CEC UI command -> Linux key code.
@@ -153,6 +174,12 @@ static int64_t now_ms(void)
 
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/* Within WAKE_WINDOW_MS of a wake request */
+static bool waking(void)
+{
+	return now_ms() < wake_until_ms;
 }
 
 /* ---- uinput ------------------------------------------------------------ */
@@ -275,6 +302,12 @@ static void source_lost(void)
 	if (!active_source)
 		return;
 	active_source = false;
+	/* While we wake the TV, the TV and receiver claim the input for a moment
+	 * before we win it back: not a reason to pause what we start playing */
+	if (waking()) {
+		info("another source while waking the TV, not pausing");
+		return;
+	}
 	info("TV switched to another source");
 	key_tap(KEY_SOURCE_LOST);
 }
@@ -336,8 +369,89 @@ static void refresh_addresses(void)
 
 	if (our_la == CEC_LOG_ADDR_INVALID)
 		active_source = false;
-	else if (old_la == CEC_LOG_ADDR_INVALID && opt_one_touch_play)
+	else if (old_la == CEC_LOG_ADDR_INVALID && (opt_one_touch_play || (waking() && wake_on_address))) {
+		wake_on_address = false;
 		one_touch_play();
+	}
+}
+
+/* A wake request: one touch play now if we can, and the follow-ups above */
+static const char *wake(void)
+{
+	wake_until_ms = now_ms() + WAKE_WINDOW_MS;
+	next_wake_resend_ms = now_ms() + WAKE_RESEND_MS;
+	wake_resends = WAKE_RESENDS;
+	/* waking the TV usually drops our address once: say it again then */
+	wake_on_address = true;
+	if (our_la == CEC_LOG_ADDR_INVALID)
+		return "pending\n";
+	one_touch_play();
+	return "ok\n";
+}
+
+/* The TV went to standby (someone turned it off): no more waking it */
+static void wake_cancel(void)
+{
+	if (waking())
+		info("wake cancelled: TV standby");
+	wake_until_ms = 0;
+	wake_resends = 0;
+	wake_on_address = false;
+}
+
+/* ---- control socket ------------------------------------------------------ */
+
+/*
+ * A Unix stream socket for other programs: a line "wake" does One Touch Play
+ * (the TV turns on and switches to us), e.g. when a phone casts to the box.
+ * Anyone may use it, the worst they can do is switch the TV to us.
+ */
+static void control_open(void)
+{
+	struct sockaddr_un addr = { .sun_family = AF_UNIX };
+
+	if (!opt_control)
+		return;
+	if (strlen(opt_control) >= sizeof(addr.sun_path)) {
+		info("control socket path too long");
+		return;
+	}
+	strcpy(addr.sun_path, opt_control);
+	unlink(opt_control);
+	control_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+	if (control_fd < 0 || bind(control_fd, (struct sockaddr *)&addr, sizeof(addr)) < 0 ||
+	    chmod(opt_control, 0666) < 0 || listen(control_fd, 4) < 0) {
+		info("control socket %s: %s", opt_control, strerror(errno));
+		if (control_fd >= 0)
+			close(control_fd);
+		control_fd = -1;
+		return;
+	}
+	info("control socket %s", opt_control);
+}
+
+static void control_accept(void)
+{
+	struct timeval tv = { .tv_usec = 200000 };
+	char buf[64];
+	const char *reply = "unknown command\n";
+	ssize_t n;
+	int fd = accept4(control_fd, NULL, NULL, SOCK_CLOEXEC);
+
+	if (fd < 0)
+		return;
+	/* the client sends one short line right away; don't let it stall us */
+	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+	n = read(fd, buf, sizeof(buf) - 1);
+	if (n > 0) {
+		buf[n] = 0;
+		buf[strcspn(buf, "\r\n")] = 0;
+		if (!strcmp(buf, "wake"))
+			reply = wake();
+	}
+	if (write(fd, reply, strlen(reply)) < 0)
+		debug("control reply: %s", strerror(errno));
+	close(fd);
 }
 
 /* Starts claiming a logical address; the result arrives as a state change event. */
@@ -346,7 +460,7 @@ static int claim_address(void)
 	struct cec_log_addrs la = { 0 };
 	uint8_t prim, all;
 
-	next_claim_ms = now_ms() + CLAIM_RETRY_MS;
+	next_claim_ms = now_ms() + (waking() ? WAKE_CLAIM_RETRY_MS : CLAIM_RETRY_MS);
 
 	switch (opt_type) {
 	case CEC_LOG_ADDR_TYPE_PLAYBACK:
@@ -484,6 +598,7 @@ static void handle_message(struct cec_msg *msg)
 
 	case CEC_MSG_STANDBY:
 		info("TV standby");
+		wake_cancel();
 		source_lost();
 		key_tap(KEY_TV_STANDBY);
 		break;
@@ -542,6 +657,7 @@ static void usage(const char *argv0)
 		"  -n, --name NAME          OSD name shown on the TV, max 14 chars (default YoutubeTV)\n"
 		"  -t, --type TYPE          recording | playback | tuner (default recording)\n"
 		"  -p, --one-touch-play     wake the TV and switch to our input once registered\n"
+		"  -c, --control PATH       Unix socket where a \"wake\" line does one touch play\n"
 		"  -r, --release-timeout MS auto-release a key not repeated within MS (0 = never, default %d)\n"
 		"  -v, --verbose            log every CEC message and key event\n",
 		argv0, DEFAULT_RELEASE_TIMEOUT_MS);
@@ -554,6 +670,7 @@ static int parse_args(int argc, char **argv)
 		{ "name", required_argument, NULL, 'n' },
 		{ "type", required_argument, NULL, 't' },
 		{ "one-touch-play", no_argument, NULL, 'p' },
+		{ "control", required_argument, NULL, 'c' },
 		{ "release-timeout", required_argument, NULL, 'r' },
 		{ "verbose", no_argument, NULL, 'v' },
 		{ "help", no_argument, NULL, 'h' },
@@ -561,7 +678,7 @@ static int parse_args(int argc, char **argv)
 	};
 	int c;
 
-	while ((c = getopt_long(argc, argv, "d:n:t:pr:vh", longopts, NULL)) != -1) {
+	while ((c = getopt_long(argc, argv, "d:n:t:pc:r:vh", longopts, NULL)) != -1) {
 		switch (c) {
 		case 'd':
 			opt_device = optarg;
@@ -587,6 +704,9 @@ static int parse_args(int argc, char **argv)
 			break;
 		case 'p':
 			opt_one_touch_play = true;
+			break;
+		case 'c':
+			opt_control = optarg;
 			break;
 		case 'r':
 			opt_release_timeout_ms = atoi(optarg);
@@ -625,9 +745,14 @@ int main(int argc, char **argv)
 	if (cec_configure() < 0)
 		goto out;
 	refresh_addresses();
+	control_open();
 
 	while (!quit) {
-		struct pollfd pfd = { .fd = cec_fd, .events = POLLIN | POLLPRI };
+		struct pollfd pfds[2] = {
+			{ .fd = cec_fd, .events = POLLIN | POLLPRI },
+			{ .fd = control_fd, .events = POLLIN },
+		};
+		struct pollfd *pfd = &pfds[0];
 		int timeout = -1;
 
 		if (held_key >= 0 && opt_release_timeout_ms > 0) {
@@ -636,6 +761,19 @@ int main(int argc, char **argv)
 				key_release();
 				continue;
 			}
+		}
+		if (wake_resends > 0 && waking() && our_la != CEC_LOG_ADDR_INVALID) {
+			int wait = (int)(next_wake_resend_ms - now_ms());
+
+			if (wait <= 0) {
+				debug("wake: active source again");
+				become_active_source();
+				wake_resends--;
+				next_wake_resend_ms = now_ms() + 2 * WAKE_RESEND_MS;
+				continue;
+			}
+			if (timeout < 0 || wait < timeout)
+				timeout = wait;
 		}
 		if (our_la == CEC_LOG_ADDR_INVALID && our_pa != CEC_PHYS_ADDR_INVALID) {
 			int wait = (int)(next_claim_ms - now_ms());
@@ -649,19 +787,21 @@ int main(int argc, char **argv)
 				timeout = wait;
 		}
 
-		if (poll(&pfd, 1, timeout) < 0) {
+		if (poll(pfds, control_fd >= 0 ? 2 : 1, timeout) < 0) {
 			if (errno == EINTR)
 				continue;
 			info("poll: %s", strerror(errno));
 			goto out;
 		}
-		if (pfd.revents & (POLLERR | POLLHUP)) {
+		if (pfd->revents & (POLLERR | POLLHUP)) {
 			info("CEC device went away");
 			goto out;
 		}
-		if (pfd.revents & POLLPRI)
+		if (pfds[1].revents & POLLIN)
+			control_accept();
+		if (pfd->revents & POLLPRI)
 			handle_event();
-		if (pfd.revents & POLLIN) {
+		if (pfd->revents & POLLIN) {
 			struct cec_msg msg = { 0 };
 
 			while (ioctl(cec_fd, CEC_RECEIVE, &msg) == 0) {
@@ -677,6 +817,10 @@ out:
 		key_release();
 		ioctl(uinput_fd, UI_DEV_DESTROY);
 		close(uinput_fd);
+	}
+	if (control_fd >= 0) {
+		close(control_fd);
+		unlink(opt_control);
 	}
 	cec_unconfigure();
 	close(cec_fd);

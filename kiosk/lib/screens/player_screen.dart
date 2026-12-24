@@ -14,7 +14,14 @@ import '../remote.dart';
 
 /// Something the player can play: a local file or a stream.
 class PlayItem {
-  const PlayItem({required this.uri, required this.title, this.audio = false, this.httpHeaders});
+  const PlayItem({
+    required this.uri,
+    required this.title,
+    this.audio = false,
+    this.httpHeaders,
+    this.subtitles = const [],
+    this.resume = true,
+  });
 
   PlayItem.file(File file) : this(uri: file.path, title: p.basename(file.path), audio: kindOf(file) == MediaKind.audio);
 
@@ -22,6 +29,12 @@ class PlayItem {
   final String title;
   final bool audio;
   final Map<String, String>? httpHeaders;
+
+  /// External subtitle files (DLNA servers); local files have mpv's sub-auto
+  final List<String> subtitles;
+
+  /// Resume where it was left. Not for casts: the phone says where to play
+  final bool resume;
 }
 
 /// Plays local videos and music, and live TV streams, with libmpv inside the

@@ -1,0 +1,3 @@
+# HDMI connection changes (hotplug): make sure the TV's EDID was read, see
+# /usr/lib/home-media-player/edid-retry
+ACTION=="change", SUBSYSTEM=="drm", KERNEL=="card[0-9]*", TAG+="systemd", ENV{SYSTEMD_WANTS}+="hmp-edid-retry.service"

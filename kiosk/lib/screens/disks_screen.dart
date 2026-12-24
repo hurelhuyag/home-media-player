@@ -7,6 +7,7 @@ import '../config.dart';
 import '../disks.dart';
 import '../widgets.dart';
 import 'files_screen.dart';
+import 'network_screen.dart';
 
 class DisksScreen extends StatefulWidget {
   const DisksScreen({super.key});
@@ -91,11 +92,23 @@ class _DisksScreenState extends State<DisksScreen> {
             Expanded(
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
-                  : _volumes.isEmpty
-                      ? const Center(child: Text('No disks found. Plug in a USB drive.'))
-                      : ListView.builder(
-                          itemCount: _volumes.length,
+                  : ListView.builder(
+                          // the disks, then media servers on the network (DLNA)
+                          itemCount: _volumes.length + 1,
                           itemBuilder: (context, i) {
+                            if (i == _volumes.length) {
+                              return TvListItem(
+                                autofocus: _volumes.isEmpty,
+                                icon: Icons.lan,
+                                title: 'Network',
+                                subtitle: _volumes.isEmpty
+                                    ? 'No disks found. Plug in a USB drive, or play what other devices share (DLNA)'
+                                    : 'Media shared by other devices (DLNA)',
+                                onSelect: () => Navigator.of(context).push(
+                                  MaterialPageRoute(builder: (_) => const NetworkScreen()),
+                                ),
+                              );
+                            }
                             final v = _volumes[i];
                             return TvListItem(
                               autofocus: i == 0,

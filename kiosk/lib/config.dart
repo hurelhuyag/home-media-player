@@ -45,6 +45,13 @@ class Config {
   /// stock staging decoder (`v4l2m2m-copy`) can hang inside the kernel.
   String get hwdec => _str('HMP_HWDEC', hwdecLibs ? 'v4l2request' : 'no');
 
+  /// Phones can cast to the box: as a DLNA renderer ("Play to") and, for the
+  /// YouTube app's cast button, over DIAL
+  bool get cast => _bool('HMP_CAST', true);
+
+  /// The name phones show for the box
+  String get castName => _str('HMP_CAST_NAME', 'YoutubeTV');
+
   /// Videos play in a separate mpv on the HDMI video plane
   /// (home-media-player-mpv.service), not in the app; see direct_player.dart.
   bool get directPlayer => _bool('HMP_DIRECT_PLAYER', true);

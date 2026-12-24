@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -6,9 +7,13 @@ import 'package:media_kit/media_kit.dart';
 
 import 'config.dart';
 import 'direct_player.dart';
+import 'display.dart';
 import 'remote.dart';
 import 'screens/launcher_screen.dart';
 import 'standby.dart';
+import 'upnp/dial.dart';
+import 'upnp/renderer.dart';
+import 'upnp/upnp.dart';
 import 'widgets.dart';
 import 'youtube.dart';
 
@@ -48,6 +53,10 @@ void main() {
         }
         return;
       }
+      // Someone is watching: the output mode can be put right again
+      if (code != GlobalRemoteListener.keyScreenSaver && code != GlobalRemoteListener.keyPauseCd) {
+        unawaited(DisplayGuard.check());
+      }
       switch (code) {
         case GlobalRemoteListener.keyScreenSaver:
           standby.enter();
@@ -66,6 +75,12 @@ void main() {
       }
     },
   ).start();
+
+  if (config.cast) {
+    UpnpServer(devices: [MediaRenderer(config.castName), DialDevice(config.castName)])
+        .start()
+        .catchError((Object e) => debugPrint('upnp: $e'));
+  }
 
   runApp(const HomeMediaPlayerApp());
 }

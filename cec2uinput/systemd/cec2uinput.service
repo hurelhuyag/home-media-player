@@ -6,7 +6,10 @@ After=systemd-modules-load.service
 [Service]
 Type=simple
 EnvironmentFile=-/etc/default/cec2uinput
-ExecStart=/usr/bin/cec2uinput $CEC2UINPUT_ARGS
+# The control socket lets the kiosk wake the TV (one touch play), see -c
+RuntimeDirectory=cec2uinput
+RuntimeDirectoryMode=0755
+ExecStart=/usr/bin/cec2uinput -c /run/cec2uinput/control $CEC2UINPUT_ARGS
 # /dev/cec0 shows up once the HDMI driver has probed; just retry until then
 Restart=always
 RestartSec=2

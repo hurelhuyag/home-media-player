@@ -84,6 +84,9 @@ install -Dm644 "$P/home-media-player.default" "$PKG/etc/default/home-media-playe
 install -Dm644 "$P/pam" "$PKG/etc/pam.d/home-media-player"
 install -Dm644 "$P/polkit.rules" "$PKG/etc/polkit-1/rules.d/50-home-media-player.rules"
 install -Dm644 "$P/udev/70-home-media-player-ir.rules" "$PKG/usr/lib/udev/rules.d/70-home-media-player-ir.rules"
+install -Dm644 "$P/udev/70-home-media-player-edid.rules" "$PKG/usr/lib/udev/rules.d/70-home-media-player-edid.rules"
+install -Dm755 "$P/edid-retry" "$PKG/usr/lib/home-media-player/edid-retry"
+install -Dm644 "$P/hmp-edid-retry.service" "$PKG/lib/systemd/system/hmp-edid-retry.service"
 # Transparent cursor theme for cage, see home-media-player.service
 CURSORS="$PKG/usr/share/home-media-player/icons/default/cursors"
 install -Dm644 "$P/cursor/empty" "$CURSORS/default"

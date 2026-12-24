@@ -4,7 +4,9 @@ Documentation=https://github.com/hurelhuyag/home-media-player
 # Started by the kiosk app for each video (polkit.rules). It takes the display
 # from cage by switching to VT 8, where logind drops cage's DRM master, and
 # gives it back when mpv exits.
-PartOf=home-media-player.service
+# Stops with the kiosk (also on its restart), but is never started again by
+# it: PartOf= would restart it too, racing the new cage for the display
+StopPropagatedFrom=home-media-player.service
 After=home-media-player.service
 
 [Service]

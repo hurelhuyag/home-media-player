@@ -1,0 +1,25 @@
+#!/bin/sh
+# Re-reads the TV's EDID when the HDMI connection changed but the read
+# failed (hmp-edid-retry.service, started by 70-home-media-player-edid.rules).
+# A TV and AV receiver waking up restart the link, and a read in the middle
+# of that fails: no EDID means a fallback mode the TV can't show ("unsupported
+# signal") and no 1080p mode for the kiosk or the player.
+STAMP=/run/hmp-edid-retry.stamp
+# Our own "detect" causes another change event: don't loop on it, and give up
+# for a while when there is no EDID to read (TV off behind a receiver)
+if [ -e "$STAMP" ] && [ $(( $(date +%s) - $(stat -c %Y "$STAMP") )) -lt 30 ]; then
+    exit 0
+fi
+for attempt in 1 2 3 4 5 6; do
+    sleep 2
+    missing=0
+    for c in /sys/class/drm/card*-HDMI-A-*; do
+        [ "$(cat "$c/status" 2>/dev/null)" = connected ] || continue
+        [ "$(wc -c < "$c/edid")" -gt 0 ] && continue
+        missing=1
+        echo "edid-retry: no EDID on ${c##*/}, reading it again ($attempt)"
+        echo detect > "$c/status"
+    done
+    [ "$missing" = 0 ] && break
+done
+touch "$STAMP"

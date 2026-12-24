@@ -1,0 +1,7 @@
+[Unit]
+Description=Home Media Player: re-read the TV's EDID after an HDMI change
+Documentation=https://github.com/hurelhuyag/home-media-player
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/home-media-player/edid-retry

@@ -9,10 +9,14 @@ import '../remote.dart';
 
 /// Full-screen photo viewer. Left/right = previous/next, OK/play = slideshow.
 class ImageScreen extends StatefulWidget {
-  const ImageScreen({super.key, required this.images, required this.index});
+  const ImageScreen({super.key, required this.images, required this.index, this.titles});
 
-  final List<File> images;
+  /// Local paths, or http(s) URLs (DLNA servers)
+  final List<String> images;
   final int index;
+
+  /// Names to show; by default the file names of [images]
+  final List<String>? titles;
 
   @override
   State<ImageScreen> createState() => _ImageScreenState();
@@ -40,10 +44,15 @@ class _ImageScreenState extends State<ImageScreen> {
   }
 
   /// Decode at screen size, a 24MP photo at full size takes ~100MB of RAM.
-  ImageProvider _provider(File f) {
+  ImageProvider _provider(String image) {
     final size = MediaQuery.sizeOf(context) * MediaQuery.devicePixelRatioOf(context);
-    return ResizeImage(FileImage(f), width: size.width.round(), height: size.height.round(), policy: ResizeImagePolicy.fit);
+    final ImageProvider source = image.startsWith('http://') || image.startsWith('https://')
+        ? NetworkImage(image)
+        : FileImage(File(image));
+    return ResizeImage(source, width: size.width.round(), height: size.height.round(), policy: ResizeImagePolicy.fit);
   }
+
+  String _title(int i) => widget.titles?[i] ?? p.basename(widget.images[i]);
 
   void _precacheAround() {
     for (final i in [_index - 1, _index + 1]) {
@@ -98,7 +107,7 @@ class _ImageScreenState extends State<ImageScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final file = widget.images[_index];
+    final image = widget.images[_index];
     final theme = Theme.of(context);
     return Scaffold(
       backgroundColor: Colors.black,
@@ -109,11 +118,11 @@ class _ImageScreenState extends State<ImageScreen> {
           fit: StackFit.expand,
           children: [
             Image(
-              key: ValueKey(file.path),
-              image: _provider(file),
+              key: ValueKey(image),
+              image: _provider(image),
               fit: BoxFit.contain,
               gaplessPlayback: true,
-              errorBuilder: (context, error, _) => Center(child: Text("Can't show ${p.basename(file.path)}")),
+              errorBuilder: (context, error, _) => Center(child: Text("Can't show ${_title(_index)}")),
             ),
             if (_showName || _slideshow != null)
               Align(
@@ -123,7 +132,7 @@ class _ImageScreenState extends State<ImageScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
                   decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(12)),
                   child: Text(
-                    '${_slideshow != null ? '▶  ' : ''}${p.basename(file.path)}   ${_index + 1}/${widget.images.length}',
+                    '${_slideshow != null ? '▶  ' : ''}${_title(_index)}   ${_index + 1}/${widget.images.length}',
                     style: theme.textTheme.titleMedium,
                   ),
                 ),

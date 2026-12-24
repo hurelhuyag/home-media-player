@@ -32,6 +32,12 @@ HMP_OUTPUT_MODE=1920x1080
 # Extra mpv properties, name=value;name=value
 #HMP_MPV_OPTIONS="audio-device=alsa/default;sub-auto=fuzzy"
 
+# Phones can cast to the box: DLNA "Play to" and the YouTube app's cast button
+# (DIAL); either one turns the TV on and switches it to the box
+#HMP_CAST=yes
+# The name phones show
+#HMP_CAST_NAME=YoutubeTV
+
 # Videos play in a separate mpv on the HDMI video plane (smooth 4K, no GPU
 # work); no plays them inside the app like music
 #HMP_DIRECT_PLAYER=yes

@@ -143,9 +143,9 @@ class _FilesScreenState extends State<FilesScreen> {
           builder: (_) => PlayerScreen(playlist: tracks, index: tracks.indexWhere((i) => i.uri == entry.entity.path)),
         ));
       case MediaKind.image:
-        final images = _entries.where((e) => e.kind == MediaKind.image).map((e) => e.entity as File).toList();
+        final images = _entries.where((e) => e.kind == MediaKind.image).map((e) => e.entity.path).toList();
         nav.push(MaterialPageRoute(
-          builder: (_) => ImageScreen(images: images, index: images.indexWhere((f) => f.path == entry.entity.path)),
+          builder: (_) => ImageScreen(images: images, index: images.indexOf(entry.entity.path)),
         ));
       case MediaKind.other:
         showToast(context, "Can't open ${entry.name}");
