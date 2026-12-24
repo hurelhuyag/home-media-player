@@ -33,7 +33,8 @@ It is the successor of [cec2media](https://github.com/hurelhuyag/cec2media)
 
 - ODROID-HC4 with a microSD card (16 GB+), optionally SATA disks
 - A TV with HDMI-CEC enabled (Sony: Bravia Sync, LG: SimpLink, Samsung:
-  Anynet+, …); 1080p is enough
+  Anynet+, …); 1080p or 4K. On a 4K TV the menus run at 1080p (the TV
+  upscales them) and videos play in the TV's native resolution
 - A USB keyboard for the one-time setup, and another computer for SSH
 
 ## Setup
@@ -219,9 +220,11 @@ mpv also gets the options from `HMP_MPV_OPTIONS` and `HMP_HWDEC`.
   HDMI link lost the TV's EDID. Check `user_overlays=hdmi-ddc-unwedge` in
   `/boot/armbianEnv.txt`, see [kernel/hdmi-ddc-unwedge](kernel/hdmi-ddc-unwedge/README.md);
   a reboot also clears it.
-- **No picture**: the box outputs 1080p60. Try another HDMI port or cable; with
-  a 4K TV check that the port isn't limited by an "HDMI 2.0 / enhanced"
-  setting. Logs: `journalctl -u home-media-player`.
+- **No picture**: the menus run at 1080p (`HMP_OUTPUT_MODE=auto`), videos at
+  the TV's preferred mode, 4K on a 4K TV (`HMP_VIDEO_MODE=auto`). Try another
+  HDMI port or cable; for 4K check that the port isn't limited by an "HDMI
+  2.0 / enhanced" setting, or set `HMP_VIDEO_MODE=ui` to keep videos at 1080p
+  too. Logs: `journalctl -u home-media-player`.
 - **Remote does nothing**: enable CEC on the TV and look for "YoutubeTV" in its
   device list. `journalctl -u cec2uinput` shows the CEC state; add `-v` to
   `CEC2UINPUT_ARGS` in `/etc/default/cec2uinput` to log every key. Some TVs

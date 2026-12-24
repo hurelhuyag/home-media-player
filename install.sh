@@ -67,7 +67,8 @@ set_kernel_arg() {
 if [ "$HC4" = 1 ] && [ -f "$ARMBIAN_ENV" ]; then
     say "Kernel options"
     cp -n "$ARMBIAN_ENV" "$ARMBIAN_ENV.before-home-media-player"
-    # 1080p: 4K@60 needs an HDMI 2.0 port and cable, and is too heavy for the GPU
+    # The boot console at 1080p; the kiosk and the player pick their own
+    # modes (HMP_OUTPUT_MODE, HMP_VIDEO_MODE in /etc/default/home-media-player)
     set_kernel_arg "video=HDMI-A-1:1920x1080@60"
     # The SATA controller drops off PCIe with link power management on
     set_kernel_arg "pcie_aspm=off"

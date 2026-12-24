@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
-import 'config.dart';
+import 'display.dart';
 
 /// Standby: the HDMI output is switched off while the box keeps running, so
 /// the TV remote can wake it again over CEC (a real shutdown can't be undone
@@ -35,7 +35,7 @@ class Standby extends ChangeNotifier {
 
   /// Through cage's output management, like the session script's mode
   Future<void> _setOutputs({required bool on}) async {
-    final mode = Config.instance.outputMode;
+    final mode = uiMode();
     try {
       final list = await Process.run('wlr-randr', []);
       final outputs = (list.stdout as String)

@@ -1,9 +1,14 @@
 # Settings for the Home Media Player kiosk.
 # Apply with: systemctl restart home-media-player
 
-# HDMI mode. 4K is too heavy for this GPU, so 1080p is the default.
-# Empty keeps the TV's preferred mode.
-HMP_OUTPUT_MODE=1920x1080
+# HDMI mode of the menus: auto = 1920x1080 when the TV offers it (a 4K TV
+# upscales; drawing the menus in 4K is too much for this GPU), else the TV's
+# preferred mode. Or a mode like 1280x720; empty keeps the TV's preferred mode.
+HMP_OUTPUT_MODE=auto
+# HDMI mode while a video plays: auto = the TV's preferred mode, so a 4K TV
+# shows 4K films natively; ui = the menus' mode (no mode switch, so no extra
+# blank when playback starts and ends); or a mode like 3840x2160.
+#HMP_VIDEO_MODE=auto
 
 # Text size multiplier for the 10-foot UI.
 #HMP_TEXT_SCALE=1.5

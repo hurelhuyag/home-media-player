@@ -86,9 +86,11 @@ class Config {
   /// Log every key event, handy for mapping a new TV remote.
   bool get debugKeys => _bool('HMP_DEBUG_KEYS', false);
 
-  /// HDMI mode the session script sets, and standby sets again when it turns
-  /// the output back on (empty: the preferred mode).
-  String get outputMode => _str('HMP_OUTPUT_MODE', '');
+  /// HDMI mode of the kiosk (the session script, standby, DisplayGuard):
+  /// "auto" for 1920x1080 or less (see uiMode), a mode, or empty for the TV's
+  /// preferred one.
+  /// Not set means auto; set but empty means the TV's preferred mode.
+  String get outputMode => _env['HMP_OUTPUT_MODE'] ?? 'auto';
 
   /// Name of the virtual keyboard created by cec2uinput.
   String get remoteDeviceName => _str('HMP_REMOTE_DEVICE', 'cec2uinput');

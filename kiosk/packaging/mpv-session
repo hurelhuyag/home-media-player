@@ -14,8 +14,22 @@ if [ -x /usr/lib/home-media-player/hwdec/bin/mpv ]; then
     HWDEC_INTEROP=--gpu-hwdec-interop=v4l2request-overlay
 fi
 
+# HMP_VIDEO_MODE: auto (default) plays in the TV's preferred mode, so a 4K TV
+# shows 4K films natively (the VPU scales, no GPU); ui keeps the kiosk's mode
+# (HMP_OUTPUT_MODE), so playback starts and ends without a mode switch.
+HMP_OUTPUT_MODE=${HMP_OUTPUT_MODE-auto}
+case "${HMP_VIDEO_MODE:-auto}" in
+    auto) DRM_MODE=preferred ;;
+    ui) DRM_MODE=$HMP_OUTPUT_MODE ;;
+    *) DRM_MODE=$HMP_VIDEO_MODE ;;
+esac
+if [ "$DRM_MODE" = auto ]; then
+    DRM_MODE=preferred
+    grep -qx 1920x1080 /sys/class/drm/card*-HDMI-A-*/modes 2>/dev/null && DRM_MODE=1920x1080
+fi
+
 exec "$MPV" --idle=yes --force-window=yes --input-terminal=no --msg-level=all=warn \
     --input-ipc-server="$RUNTIME_DIRECTORY/mpv.sock" \
     --config-dir=/etc/home-media-player/mpv \
-    --vo=gpu --gpu-context=drm ${HMP_OUTPUT_MODE:+--drm-mode=$HMP_OUTPUT_MODE} \
+    --vo=gpu --gpu-context=drm ${DRM_MODE:+--drm-mode=$DRM_MODE} \
     --drm-draw-plane=primary --drm-drmprime-video-plane=overlay $HWDEC_INTEROP
