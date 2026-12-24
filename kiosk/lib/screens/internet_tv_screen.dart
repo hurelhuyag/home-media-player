@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../config.dart';
+import '../direct_player.dart';
 import '../iptv.dart';
 import '../widgets.dart';
 import 'player_screen.dart';
@@ -97,9 +98,7 @@ class _InternetTvScreenState extends State<InternetTvScreen> {
     final playlist = [
       for (final c in channels) PlayItem(uri: c.url, title: c.name, httpHeaders: c.httpHeaders.isEmpty ? null : c.httpHeaders),
     ];
-    Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => PlayerScreen(playlist: playlist, index: index, live: true),
-    ));
+    playVideos(context, playlist, index, live: true);
   }
 
   @override

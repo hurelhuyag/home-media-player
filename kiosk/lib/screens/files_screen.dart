@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
+import '../direct_player.dart';
 import '../media.dart';
 import '../widgets.dart';
 import 'image_screen.dart';
@@ -133,13 +134,13 @@ class _FilesScreenState extends State<FilesScreen> {
           builder: (_) => FilesScreen(dir: entry.entity as Directory, title: '${widget.title} › ${entry.name}'),
         ));
       case MediaKind.video:
+        final videos = _entries.where((e) => e.kind == MediaKind.video).map((e) => PlayItem.file(e.entity as File)).toList();
+        playVideos(context, videos, videos.indexWhere((i) => i.uri == entry.entity.path));
       case MediaKind.audio:
-        final playlist = _entries
-            .where((e) => e.kind == MediaKind.video || e.kind == MediaKind.audio)
-            .map((e) => PlayItem.file(e.entity as File))
-            .toList();
+        // Music stays in the app, which shows what's playing
+        final tracks = _entries.where((e) => e.kind == MediaKind.audio).map((e) => PlayItem.file(e.entity as File)).toList();
         nav.push(MaterialPageRoute(
-          builder: (_) => PlayerScreen(playlist: playlist, index: playlist.indexWhere((i) => i.uri == entry.entity.path)),
+          builder: (_) => PlayerScreen(playlist: tracks, index: tracks.indexWhere((i) => i.uri == entry.entity.path)),
         ));
       case MediaKind.image:
         final images = _entries.where((e) => e.kind == MediaKind.image).map((e) => e.entity as File).toList();

@@ -45,6 +45,10 @@ class Config {
   /// stock staging decoder (`v4l2m2m-copy`) can hang inside the kernel.
   String get hwdec => _str('HMP_HWDEC', hwdecLibs ? 'v4l2request' : 'no');
 
+  /// Videos play in a separate mpv on the HDMI video plane
+  /// (home-media-player-mpv.service), not in the app; see direct_player.dart.
+  bool get directPlayer => _bool('HMP_DIRECT_PLAYER', true);
+
   /// Whether the player runs on hmp-hwdec-libs' libmpv instead of Debian's.
   bool get hwdecLibs => (_env['LD_LIBRARY_PATH'] ?? '').split(':').contains(hwdecLibDir);
 

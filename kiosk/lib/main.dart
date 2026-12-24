@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 
 import 'config.dart';
+import 'direct_player.dart';
 import 'remote.dart';
 import 'screens/launcher_screen.dart';
 import 'standby.dart';
@@ -24,10 +27,27 @@ void main() {
     });
   }
 
+  // A player left over from a crash or restart would keep the display
+  if (DirectPlayer.available) Process.run('systemctl', ['stop', 'home-media-player-mpv.service']);
+
   GlobalRemoteListener(
     deviceName: config.remoteDeviceName,
+    onKeyUp: (code) => DirectPlayer.instance.handleKey(code, false),
     onKeyDown: (code) {
       final standby = Standby.instance;
+      final player = DirectPlayer.instance;
+      if (player.isActive) {
+        switch (code) {
+          case GlobalRemoteListener.keyHome:
+            player.quit().then((_) => navigatorKey.currentState?.popUntil((r) => r.isFirst));
+          case GlobalRemoteListener.keyScreenSaver:
+            // The TV turned off: save the position and go to standby
+            player.quit().then((_) => standby.enter());
+          default:
+            player.handleKey(code, true);
+        }
+        return;
+      }
       switch (code) {
         case GlobalRemoteListener.keyScreenSaver:
           standby.enter();

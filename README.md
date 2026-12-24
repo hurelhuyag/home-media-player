@@ -6,7 +6,7 @@ Turns an **ODROID-HC4** into a TV box that boots straight into a launcher on
 HDMI and is driven with the **TV's own remote** over HDMI-CEC:
 
 - **YouTube** – YouTube TV (youtube.com/tv) in Chromium.
-- **Media** – browse SATA/USB disks, play videos and music (libmpv, with mpv's
+- **Media** – browse SATA/USB disks, play videos and music (mpv, with its
   hotkeys and your own `input.conf`), view photos with a slideshow.
 - **Internet TV** – live channels from M3U playlists, by list and category;
   by default 37 Mongolian and 942 English-language channels from
@@ -133,6 +133,18 @@ start the box again, only replugging the power does.
 Videos and music resume where you stopped (mpv's `save-position-on-quit`,
 saved every 30 s while playing, so also after a crash or power cut).
 
+**How videos play**: videos (local files and Internet TV) play in a
+separate mpv that takes over the HDMI output (`home-media-player-mpv.service`,
+on virtual console 8). Its decoded frames go straight to the SoC's video
+plane, with no GPU work, so even 4K HEVC 10-bit plays smoothly; inside the
+app, where Flutter composes every frame on the GPU, the same file managed a
+few frames per second. The app keeps running behind it, reads the remote and
+passes the keys to mpv over its control socket; the TV may blank briefly when
+playback starts and ends. Music plays inside the app, which shows what's
+playing. `HMP_DIRECT_PLAYER=no` in `/etc/default/home-media-player` plays
+videos inside the app again; the app also falls back to that when the direct
+player can't start.
+
 Disks: internal SATA disks and USB drives are listed under Media and mounted
 when opened. To mount a disk at boot instead, add it to `/etc/fstab` (use
 `nofail`) and it shows up there as well.
@@ -173,6 +185,7 @@ possible; audio on this kernel isn't tested yet.
 
 Apply changes with `systemctl restart home-media-player` (or
 `cec2uinput`). The player reads its mpv files each time a video starts.
+mpv also gets the options from `HMP_MPV_OPTIONS` and `HMP_HWDEC`.
 
 ## Troubleshooting
 

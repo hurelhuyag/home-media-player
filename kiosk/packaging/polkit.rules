@@ -1,5 +1,6 @@
 // The kiosk has no keyboard or password prompt: let it mount and eject
-// disks and reboot or power off the box.
+// disks, reboot or power off the box, and start and stop its video player
+// (home-media-player-mpv.service).
 polkit.addRule(function (action, subject) {
     if (subject.user != "kiosk")
         return polkit.Result.NOT_HANDLED;
@@ -10,6 +11,10 @@ polkit.addRule(function (action, subject) {
         id.indexOf("org.freedesktop.udisks2.power-off-drive") == 0 ||
         id.indexOf("org.freedesktop.login1.reboot") == 0 ||
         id.indexOf("org.freedesktop.login1.power-off") == 0)
+        return polkit.Result.YES;
+    if (id == "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") == "home-media-player-mpv.service" &&
+        ["start", "stop", "restart"].indexOf(action.lookup("verb")) >= 0)
         return polkit.Result.YES;
     return polkit.Result.NOT_HANDLED;
 });

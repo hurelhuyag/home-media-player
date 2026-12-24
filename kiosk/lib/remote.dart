@@ -46,7 +46,7 @@ abstract final class RemoteKeys {
 /// events even while another Wayland client (Chromium) has keyboard focus.
 /// Needs the kiosk user to be in the `input` group.
 class GlobalRemoteListener {
-  GlobalRemoteListener({required this.deviceName, required this.onKeyDown});
+  GlobalRemoteListener({required this.deviceName, required this.onKeyDown, this.onKeyUp});
 
   /// Linux key codes (input-event-codes.h)
   static const keyHome = 102;
@@ -59,6 +59,9 @@ class GlobalRemoteListener {
 
   final String deviceName;
   final void Function(int code) onKeyDown;
+
+  /// Key releases, for whoever needs press and release (the direct player)
+  final void Function(int code)? onKeyUp;
   bool _stopped = false;
 
   void start() => unawaited(_run());
@@ -88,7 +91,9 @@ class GlobalRemoteListener {
             final type = data.getUint16(off + 16, Endian.little);
             final code = data.getUint16(off + 18, Endian.little);
             final value = data.getInt32(off + 20, Endian.little);
-            if (type == _evKey && value == 1) onKeyDown(code);
+            if (type != _evKey) continue;
+            if (value == 1) onKeyDown(code);
+            if (value == 0) onKeyUp?.call(code);
           }
         }
       } catch (e) {

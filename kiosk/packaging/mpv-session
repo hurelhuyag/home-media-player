@@ -1,0 +1,21 @@
+#!/bin/sh
+# Video playback on the HDMI video plane, run by home-media-player-mpv.service
+# on VT 8: mpv owns the display (DRM) while it plays, so decoded frames go
+# straight to the VPU's video plane without the GPU, which the kiosk's own
+# libmpv inside Flutter needs for every frame (4K stuttered at a few fps).
+# mpv starts idle with a control socket; the kiosk app loads the files and
+# forwards the remote's keys (see kiosk/lib/direct_player.dart).
+
+MPV=/usr/bin/mpv
+HWDEC_INTEROP=
+# hmp-hwdec-libs: mpv with the V4L2 request API decoder and its video plane path
+if [ -x /usr/lib/home-media-player/hwdec/bin/mpv ]; then
+    MPV=/usr/lib/home-media-player/hwdec/bin/mpv
+    HWDEC_INTEROP=--gpu-hwdec-interop=v4l2request-overlay
+fi
+
+exec "$MPV" --idle=yes --force-window=yes --input-terminal=no --msg-level=all=warn \
+    --input-ipc-server="$RUNTIME_DIRECTORY/mpv.sock" \
+    --config-dir=/etc/home-media-player/mpv \
+    --vo=gpu --gpu-context=drm ${HMP_OUTPUT_MODE:+--drm-mode=$HMP_OUTPUT_MODE} \
+    --drm-draw-plane=primary --drm-drmprime-video-plane=overlay $HWDEC_INTEROP

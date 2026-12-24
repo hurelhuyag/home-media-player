@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -62,6 +63,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   String? _error;
   bool _hwdecCopy = false;
 
+  /// The video texture is smaller than the video, see [_fitOutput]
+  bool _outputFitted = false;
+
   /// Paused because the TV switched to another source, so switching back
   /// resumes it (but not a video the user paused).
   bool _pausedForTv = false;
@@ -84,6 +88,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         }
       }))
       ..add(_player.stream.videoParams.listen(_checkHwdec))
+      ..add(_player.stream.videoParams.listen(_fitOutput))
       ..add(_player.stream.completed.listen((done) {
         // Last file finished: back to the list
         if (done && !widget.live && _index == widget.playlist.length - 1 && mounted) Navigator.of(context).maybePop();
@@ -155,6 +160,30 @@ class _PlayerScreenState extends State<PlayerScreen> {
     // screen and in the OSC
     await _mpv.setProperty('force-media-title', item.title);
     await _mpv.command(['show-text', item.title, '3000']);
+  }
+
+  /// media_kit renders each frame into a texture of the video's own size. For
+  /// 4K that is four times the pixels of the TV, more than the Mali-G31 can
+  /// shade at 24 fps: the picture came at ~1 fps, torn into a left and a right
+  /// half. Videos bigger than the screen are rendered at screen size instead,
+  /// scaled down by mpv (see dscale in mpv.conf).
+  Future<void> _fitOutput(VideoParams params) async {
+    final w = params.dw ?? 0, h = params.dh ?? 0;
+    if (w == 0 || h == 0) return;
+    final screen = WidgetsBinding.instance.platformDispatcher.views.first.physicalSize;
+    final scale = min(screen.width / w, screen.height / h);
+    if (scale >= 1 && !_outputFitted) return;
+    // media_kit's own listener sets the texture to the video size on every
+    // change, and its setSize skips a size it set before: go after it, and
+    // reset first
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    if (!mounted) return;
+    await _video.setSize();
+    _outputFitted = scale < 1;
+    if (_outputFitted) {
+      debugPrint('player: ${w}x$h video rendered at screen size');
+      await _video.setSize(width: (w * scale).round(), height: (h * scale).round());
+    }
   }
 
   /// The Amlogic decoder pads HEVC and VP9 rows to 32 bytes, but Panfrost
